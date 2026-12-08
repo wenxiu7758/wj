@@ -16,7 +16,7 @@ export const onRequestGet: PagesFunction = async (context) => {
         runtime: "cloudflare-pages-functions",
         colo: context.request.cf?.colo || "edge",
         country: context.request.cf?.country || "unknown",
-        githubRepo: context.env.GITHUB_REPO || "wenxiu7758/apk-source",
+        githubRepo: context.env.GITHUB_REPO || "wenxiu7758/wj",
         backendUrl: context.env.BACKEND_URL || "https://8833.cc.cd",
       },
     },

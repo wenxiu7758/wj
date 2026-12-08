@@ -20,7 +20,7 @@ export const onRequestGet: PagesFunction = async (context) => {
   const guard = await requireAuthorizedSession(context.request, context.env);
   if (!guard.ok) return guard.response;
 
-  const repo = context.env.GITHUB_REPO || "wenxiu7758/apk-source";
+  const repo = context.env.GITHUB_REPO || "wenxiu7758/wj";
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "User-Agent": "QSON-Cloudflare-Pages-Function",

@@ -50,14 +50,18 @@ export default function BuildDeployPanel() {
 
   async function loadStatus() {
     setLoading(true);
+    let repo = "wenxiu7758/wj";
     try {
       const ovRes = await fetch("/api/overview");
       if (ovRes.ok) {
         const ov = (await ovRes.json()) as {
-          edge?: { runtime?: string; colo?: string };
+          edge?: { runtime?: string; colo?: string; githubRepo?: string };
         };
         if (ov.edge?.runtime) {
           setEdgeRuntime(`${ov.edge.runtime} (${ov.edge.colo || "edge"})`);
+        }
+        if (ov.edge?.githubRepo) {
+          repo = ov.edge.githubRepo;
         }
       }
     } catch {
@@ -74,8 +78,6 @@ export default function BuildDeployPanel() {
     } catch {
       // fallback to public GitHub API if preview mode
     }
-
-    const repo = "wenxiu7758/apk-source";
     try {
       const ghRes = await fetch(
         `https://api.github.com/repos/${repo}/releases/latest`

@@ -14,7 +14,7 @@ on:
       apktool_version:
         description: "Apktool release version"
         required: false
-        default: "2.11.1"
+        default: "3.0.3"
       backend_url:
         description: "Backend URL embedded in APK"
         required: false
@@ -51,16 +51,23 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
 
       - name: Install Android Build-Tools (zipalign & apksigner)
         run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "build-tools;34.0.0" "platforms;android-34"
-          echo "ANDROID_BUILD_TOOLS=${ANDROID_SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_ENV"
+          if [ ! -x "${SDK_ROOT}/build-tools/34.0.0/zipalign" ] || [ ! -x "${SDK_ROOT}/build-tools/34.0.0/apksigner" ]; then
+            echo "::error::Missing zipalign or apksigner under ${SDK_ROOT}/build-tools/34.0.0"
+            exit 1
+          fi
+          echo "ANDROID_BUILD_TOOLS=${SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_ENV"
 
       - name: Download Apktool
         env:
-          APKTOOL_VER: ${{ github.event.inputs.apktool_version || '2.11.1' }}
+          APKTOOL_VER: ${{ github.event.inputs.apktool_version || '3.0.3' }}
         run: |
           mkdir -p .tools
           curl -fsSL "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar" -o .tools/apktool.jar
@@ -79,7 +86,7 @@ jobs:
             sed -i "s/^  versionCode: .*/  versionCode: ${INPUT_VER_CODE}/" decoded_res/apktool.yml
           fi
           if [ -n "$INPUT_BACKEND_URL" ]; then
-            ESCAPED_URL=$(printf '%s\n' "$INPUT_BACKEND_URL" | sed 's/[&/\]/\\&/g')
+            ESCAPED_URL=$(printf '%s\n' "$INPUT_BACKEND_URL" | sed 's/[&|\\]/\\&/g')
             sed -i "s|android:name=\"qson.backend_url\" android:value=\"[^\"]*\"|android:name=\"qson.backend_url\" android:value=\"${ESCAPED_URL}\"|" decoded_res/AndroidManifest.xml
             sed -i "s|<string name=\"backend_url\">[^<]*</string>|<string name=\"backend_url\">${ESCAPED_URL}</string>|" decoded_res/res/values/strings.xml
             sed -i "s|const-string v0, \"https://[^\"]*\"|const-string v0, \"${ESCAPED_URL}\"|" decoded_res/smali/com/qson/assistant/MainActivity.smali
@@ -94,8 +101,9 @@ jobs:
       - name: Rebuild APK with Apktool
         run: |
           mkdir -p build
-          if ! java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk --use-aapt2; then
-            echo "Retrying apktool build without --use-aapt2..."
+          if java -jar .tools/apktool.jar b --help 2>&1 | grep -q -- '--use-aapt2'; then
+            java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk --use-aapt2 || java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk
+          else
             java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk
           fi
 
@@ -114,7 +122,7 @@ jobs:
           OUT_APK="build/${APK_BASENAME}-signed.apk"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "Using repository signing keystore from secrets..."
-            echo "$KEYSTORE_B64" | base64 -d > build/release.keystore
+            printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > build/release.keystore
             KS_FILE="build/release.keystore"
             KS_PASS="$KEYSTORE_PASS"
             KS_ALIAS="${KEY_ALIAS:-qson}"
@@ -162,7 +170,7 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release (on tag or manual trigger)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true || github.event.inputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-{1}', env.VER_NAME, github.run_number) }}
