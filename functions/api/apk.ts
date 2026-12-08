@@ -36,6 +36,31 @@ export const onRequestGet: PagesFunction = async (context) => {
     );
 
     if (!res.ok) {
+      let latestRunUrl: string | undefined;
+      let latestRunStatus: string | undefined;
+      try {
+        const runsRes = await fetch(
+          `https://api.github.com/repos/${repo}/actions/workflows/build-apk.yml/runs?per_page=1`,
+          { headers }
+        );
+        if (runsRes.ok) {
+          const runsData = (await runsRes.json()) as {
+            workflow_runs?: Array<{
+              html_url: string;
+              status: string;
+              conclusion: string | null;
+            }>;
+          };
+          const latest = runsData.workflow_runs?.[0];
+          if (latest) {
+            latestRunUrl = latest.html_url;
+            latestRunStatus = latest.conclusion || latest.status;
+          }
+        }
+      } catch {
+        // ignore secondary lookup failures
+      }
+
       return Response.json(
         {
           repo,
@@ -43,9 +68,13 @@ export const onRequestGet: PagesFunction = async (context) => {
           status: res.status,
           actionsUrl: `https://github.com/${repo}/actions/workflows/build-apk.yml`,
           releasesUrl: `https://github.com/${repo}/releases`,
+          latestRunUrl,
+          latestRunStatus,
           message:
             res.status === 404
-              ? "尚未发布 GitHub Release，可在仓库 Actions 中运行 Build APK 工作流生成签名包。"
+              ? latestRunUrl
+                ? "尚未发布 GitHub Release，可在最新 Actions 运行页底部的 Artifacts 下载构建产物，或重新触发发布。"
+                : "尚未发布 GitHub Release，可在仓库 Actions 中运行 Build & Sign Android APK 工作流生成签名包。"
               : `GitHub API 返回状态 ${res.status}`,
         },
         { headers: { "Cache-Control": "private, no-store" } }

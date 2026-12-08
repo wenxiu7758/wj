@@ -23,15 +23,13 @@ on:
         description: "Publish signed APK to GitHub Releases"
         type: boolean
         required: false
-        default: false
+        default: true
   push:
     branches:
       - main
     paths:
       - "decoded_res/**"
       - ".github/workflows/build-apk.yml"
-    tags:
-      - "v*"
 
 permissions:
   contents: write
@@ -169,12 +167,13 @@ jobs:
             ${{ env.SIGNED_APK_PATH }}.sha256
           retention-days: 30
 
-      - name: Publish GitHub Release (on tag or manual trigger)
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true || github.event.inputs.publish_release == 'true'
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' || inputs.publish_release == true || github.event.inputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-{1}', env.VER_NAME, github.run_number) }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-b{1}', env.VER_NAME, github.run_number) }}
           name: QSON助手 v${{ env.VER_NAME }} (build ${{ env.VER_CODE }})
+          make_latest: true
           generate_release_notes: true
           files: |
             ${{ env.SIGNED_APK_PATH }}

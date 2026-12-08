@@ -30,6 +30,8 @@ interface ApkReleaseStatus {
   htmlUrl?: string;
   actionsUrl?: string;
   releasesUrl?: string;
+  latestRunUrl?: string;
+  latestRunStatus?: string;
   message?: string;
   apkAssets?: ApkAssetInfo[];
 }
@@ -242,13 +244,40 @@ export default function BuildDeployPanel() {
               </div>
             </div>
           ) : (
-            <div className="mt-4 rounded-lg border border-slate-800 bg-[#0B1120] p-4 text-xs text-slate-400">
+            <div className="mt-4 space-y-3 rounded-lg border border-slate-800 bg-[#0B1120] p-4 text-xs text-slate-400">
               <p>{apkInfo?.message || "正在检查 GitHub Releases..."}</p>
-              {apkInfo?.actionsUrl && (
-                <p className="mt-2 break-all font-mono text-[11px] text-blue-400">
-                  Workflow: {apkInfo.actionsUrl}
-                </p>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {apkInfo?.actionsUrl && (
+                  <a
+                    href={apkInfo.actionsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+                  >
+                    打开 Actions 构建页
+                  </a>
+                )}
+                {apkInfo?.latestRunUrl && (
+                  <a
+                    href={apkInfo.latestRunUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                  >
+                    查看最近构建 ({apkInfo.latestRunStatus || "unknown"})
+                  </a>
+                )}
+                {apkInfo?.releasesUrl && (
+                  <a
+                    href={apkInfo.releasesUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                  >
+                    GitHub Releases
+                  </a>
+                )}
+              </div>
             </div>
           )}
         </section>
