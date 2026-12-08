@@ -1,6 +1,8 @@
 import {
+  appendAuditLog,
   authorizeTelegramUser,
   checkTelegramAuthorization,
+  isTelegramAdmin,
   isValidTgId,
   loadAuthStore,
   redeemAuthKey,
@@ -57,6 +59,11 @@ export const onRequestPost: PagesFunction = async (context) => {
       { sub: "admin", role: "admin" },
       context.env
     );
+    await appendAuditLog(context.env, {
+      action: "admin_login",
+      actor: "web-admin",
+      detail: "管理员密码登录控制台",
+    });
     return Response.json({
       ok: true,
       token,
@@ -77,6 +84,25 @@ export const onRequestPost: PagesFunction = async (context) => {
     );
   }
 
+  const storeSnapshot = await loadAuthStore(context.env);
+  const userIsAdmin = await isTelegramAdmin(context.env, tgId);
+  const existingBound = storeSnapshot.users[tgId]?.boundDeviceId;
+
+  if (
+    !userIsAdmin &&
+    storeSnapshot.strictDeviceBind &&
+    existingBound &&
+    deviceId &&
+    existingBound !== deviceId
+  ) {
+    return Response.json(
+      {
+        error: `该账号已绑定设备 ${existingBound.slice(0, 8)}...（一机一码保护中），请联系管理员在后台或 Bot 发送 /unbind ${tgId} 解绑后重试`,
+      },
+      { status: 403 }
+    );
+  }
+
   if (code) {
     const redeemed = await redeemAuthKey(context.env, code, tgId, deviceId);
     if (!redeemed.ok) {
@@ -85,6 +111,12 @@ export const onRequestPost: PagesFunction = async (context) => {
         { status: 403 }
       );
     }
+    await appendAuditLog(context.env, {
+      action: "redeem_key",
+      actor: tgId,
+      target: code.toUpperCase(),
+      detail: deviceId ? `APK 激活授权码 (设备 ${deviceId.slice(0, 8)})` : "网页端激活授权码",
+    });
   } else {
     const auth = await checkTelegramAuthorization(context.env, tgId);
     if (!auth.authorized) {
@@ -110,7 +142,7 @@ export const onRequestPost: PagesFunction = async (context) => {
       }
     }
 
-    if (deviceId && !auth.isAdmin) {
+    if (deviceId && !auth.isAdmin && !auth.user?.boundDeviceId) {
       await authorizeTelegramUser(context.env, {
         tgId,
         days: auth.user?.expiresAt
@@ -127,6 +159,12 @@ export const onRequestPost: PagesFunction = async (context) => {
         boundDeviceId: deviceId,
       });
     }
+
+    await appendAuditLog(context.env, {
+      action: "user_login",
+      actor: tgId,
+      detail: deviceId ? `APK 登录 (设备 ${deviceId.slice(0, 8)})` : "网页端登录",
+    });
   }
 
   const finalCheck = await checkTelegramAuthorization(context.env, tgId);

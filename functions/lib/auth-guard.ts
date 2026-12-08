@@ -1,4 +1,4 @@
-import { checkTelegramAuthorization } from "./auth-store";
+import { checkTelegramAuthorization, loadAuthStore } from "./auth-store";
 import { authenticateRequest, type SessionClaims } from "./security";
 
 export async function requireAuthorizedSession(
@@ -29,6 +29,22 @@ export async function requireAuthorizedSession(
           { status: 403 }
         ),
       };
+    }
+
+    if (claims.deviceId && !auth.isAdmin) {
+      const store = await loadAuthStore(env);
+      if (
+        store.strictDeviceBind &&
+        auth.user?.boundDeviceId !== claims.deviceId
+      ) {
+        return {
+          ok: false,
+          response: Response.json(
+            { error: "设备绑定已解绑或变更，请重新验证登录" },
+            { status: 403 }
+          ),
+        };
+      }
     }
   }
 

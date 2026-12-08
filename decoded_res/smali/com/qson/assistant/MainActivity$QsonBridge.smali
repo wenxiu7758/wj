@@ -85,6 +85,48 @@
     return-object v0
 .end method
 
+.method public getAppVersionCode()I
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    iget-object v0, p0, Lcom/qson/assistant/MainActivity$QsonBridge;->this$0:Lcom/qson/assistant/MainActivity;
+
+    invoke-static {v0}, Lcom/qson/assistant/QsonNativeHelper;->getAppVersionCode(Landroid/content/Context;)I
+
+    move-result v0
+
+    return v0
+.end method
+
+.method public getAppVersionName()Ljava/lang/String;
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    iget-object v0, p0, Lcom/qson/assistant/MainActivity$QsonBridge;->this$0:Lcom/qson/assistant/MainActivity;
+
+    invoke-static {v0}, Lcom/qson/assistant/QsonNativeHelper;->getAppVersionName(Landroid/content/Context;)Ljava/lang/String;
+
+    move-result-object v0
+
+    return-object v0
+.end method
+
+.method public launchPackage(Ljava/lang/String;)Z
+    .locals 1
+    .annotation runtime Landroid/webkit/JavascriptInterface;
+    .end annotation
+
+    iget-object v0, p0, Lcom/qson/assistant/MainActivity$QsonBridge;->this$0:Lcom/qson/assistant/MainActivity;
+
+    invoke-static {v0, p1}, Lcom/qson/assistant/QsonNativeHelper;->launchPackage(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v0
+
+    return v0
+.end method
+
 .method public getSavedTgId()Ljava/lang/String;
     .locals 1
     .annotation runtime Landroid/webkit/JavascriptInterface;

@@ -17,11 +17,31 @@ export interface AuthKeyRecord {
   usedAt?: string;
 }
 
+export interface PendingApplyRecord {
+  tgId: string;
+  username?: string;
+  firstName?: string;
+  note: string;
+  requestedAt: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  actor: string;
+  target?: string;
+  detail: string;
+  at: string;
+}
+
 export interface AuthStoreState {
   users: Record<string, AuthorizedUser>;
   extraAdmins: string[];
   keys: Record<string, AuthKeyRecord>;
   adminPasswordHash: string | null;
+  strictDeviceBind: boolean;
+  pendingRequests: Record<string, PendingApplyRecord>;
+  auditLogs: AuditLogEntry[];
 }
 
 const STORE_KV_KEY = "qson_auth_store_v1";
@@ -32,6 +52,9 @@ const memoryState: AuthStoreState = {
   extraAdmins: [],
   keys: {},
   adminPasswordHash: null,
+  strictDeviceBind: true,
+  pendingRequests: {},
+  auditLogs: [],
 };
 
 const memoryOtp = new Map<string, { code: string; expiresAt: number }>();
@@ -50,13 +73,16 @@ export function isValidTgId(value: string): boolean {
 
 export async function loadAuthStore(env: PagesEnv): Promise<AuthStoreState> {
   if (env.QSON_KV) {
-    const saved = await env.QSON_KV.get<AuthStoreState>(STORE_KV_KEY, "json");
+    const saved = await env.QSON_KV.get<Partial<AuthStoreState>>(STORE_KV_KEY, "json");
     if (saved) {
       return {
         users: saved.users || {},
         extraAdmins: saved.extraAdmins || [],
         keys: saved.keys || {},
         adminPasswordHash: saved.adminPasswordHash || null,
+        strictDeviceBind: saved.strictDeviceBind !== false,
+        pendingRequests: saved.pendingRequests || {},
+        auditLogs: saved.auditLogs || [],
       };
     }
   }
@@ -65,6 +91,9 @@ export async function loadAuthStore(env: PagesEnv): Promise<AuthStoreState> {
     extraAdmins: [...memoryState.extraAdmins],
     keys: { ...memoryState.keys },
     adminPasswordHash: memoryState.adminPasswordHash,
+    strictDeviceBind: memoryState.strictDeviceBind,
+    pendingRequests: { ...memoryState.pendingRequests },
+    auditLogs: [...memoryState.auditLogs],
   };
 }
 
@@ -76,10 +105,30 @@ export async function saveAuthStore(
   memoryState.extraAdmins = [...state.extraAdmins];
   memoryState.keys = { ...state.keys };
   memoryState.adminPasswordHash = state.adminPasswordHash;
+  memoryState.strictDeviceBind = state.strictDeviceBind;
+  memoryState.pendingRequests = { ...state.pendingRequests };
+  memoryState.auditLogs = state.auditLogs.slice(0, 100);
 
   if (env.QSON_KV) {
-    await env.QSON_KV.put(STORE_KV_KEY, JSON.stringify(state));
+    await env.QSON_KV.put(
+      STORE_KV_KEY,
+      JSON.stringify({ ...state, auditLogs: state.auditLogs.slice(0, 100) })
+    );
   }
+}
+
+export async function appendAuditLog(
+  env: PagesEnv,
+  entry: Omit<AuditLogEntry, "id" | "at">
+): Promise<void> {
+  const store = await loadAuthStore(env);
+  store.auditLogs.unshift({
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    at: new Date().toISOString(),
+    ...entry,
+  });
+  store.auditLogs = store.auditLogs.slice(0, 100);
+  await saveAuthStore(env, store);
 }
 
 export function getEnvAdminIds(env: PagesEnv): string[] {
@@ -202,6 +251,18 @@ export async function authorizeTelegramUser(
   return record;
 }
 
+export async function unbindUserDevice(
+  env: PagesEnv,
+  tgId: string
+): Promise<boolean> {
+  const cleanId = tgId.trim();
+  const store = await loadAuthStore(env);
+  if (!store.users[cleanId]) return false;
+  delete store.users[cleanId].boundDeviceId;
+  await saveAuthStore(env, store);
+  return true;
+}
+
 export async function revokeTelegramUser(
   env: PagesEnv,
   tgId: string
@@ -231,18 +292,36 @@ export async function createAuthKey(
   env: PagesEnv,
   params: { days: number | null; note: string; createdBy: string }
 ): Promise<AuthKeyRecord> {
+  const keys = await createAuthKeysBatch(env, { ...params, count: 1 });
+  return keys[0];
+}
+
+export async function createAuthKeysBatch(
+  env: PagesEnv,
+  params: { days: number | null; note: string; createdBy: string; count: number }
+): Promise<AuthKeyRecord[]> {
   const store = await loadAuthStore(env);
-  const code = generateAuthCodeString();
-  const record: AuthKeyRecord = {
-    code,
-    days: params.days,
-    note: params.note.trim() || "Bot 授权码",
-    createdBy: params.createdBy,
-    createdAt: new Date().toISOString(),
-  };
-  store.keys[code] = record;
+  const safeCount = Math.min(50, Math.max(1, Math.floor(params.count || 1)));
+  const created: AuthKeyRecord[] = [];
+  const now = new Date().toISOString();
+
+  for (let i = 0; i < safeCount; i++) {
+    let code = generateAuthCodeString();
+    while (store.keys[code]) {
+      code = generateAuthCodeString();
+    }
+    const record: AuthKeyRecord = {
+      code,
+      days: params.days,
+      note: params.note.trim() || "Bot 授权码",
+      createdBy: params.createdBy,
+      createdAt: now,
+    };
+    store.keys[code] = record;
+    created.push(record);
+  }
   await saveAuthStore(env, store);
-  return record;
+  return created;
 }
 
 export async function redeemAuthKey(
@@ -330,23 +409,54 @@ export async function verifyAndConsumeOtp(
 export async function sendTelegramMessage(
   env: PagesEnv,
   chatId: string | number,
-  text: string
+  text: string,
+  replyMarkup?: unknown
+): Promise<{ ok: boolean; description?: string }> {
+  if (!env.TG_BOT_TOKEN) {
+    return { ok: false, description: "TG_BOT_TOKEN not configured" };
+  }
+  try {
+    const payload: Record<string, unknown> = {
+      chat_id: chatId,
+      text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    };
+    if (replyMarkup) {
+      payload.reply_markup = replyMarkup;
+    }
+    const res = await fetch(
+      `https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }
+    );
+    return (await res.json()) as { ok: boolean; description?: string };
+  } catch (err) {
+    return {
+      ok: false,
+      description: err instanceof Error ? err.message : "Network error",
+    };
+  }
+}
+
+export async function callTelegramApi(
+  env: PagesEnv,
+  method: string,
+  body: Record<string, unknown>
 ): Promise<{ ok: boolean; description?: string }> {
   if (!env.TG_BOT_TOKEN) {
     return { ok: false, description: "TG_BOT_TOKEN not configured" };
   }
   try {
     const res = await fetch(
-      `https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`,
+      `https://api.telegram.org/bot${env.TG_BOT_TOKEN}/${method}`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text,
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-        }),
+        body: JSON.stringify(body),
       }
     );
     return (await res.json()) as { ok: boolean; description?: string };

@@ -8,6 +8,9 @@ export interface QsonNativeBridge {
   saveTgId?: (tgId: string) => void;
   checkRoot?: () => boolean;
   rebootDevice?: () => boolean;
+  getAppVersionCode?: () => number;
+  getAppVersionName?: () => string;
+  launchPackage?: (packageName: string) => boolean;
   saveBase64File?: (filename: string, base64Data: string) => string;
   startRootScript?: (taskId: string, scriptContent: string) => string;
   startFlashModule?: (
@@ -88,6 +91,24 @@ export function checkApkRoot(): boolean {
 
 export function rebootApkDevice(): boolean {
   return Boolean(getNativeBridge()?.rebootDevice?.());
+}
+
+export function getApkVersionInfo(): {
+  versionCode: number;
+  versionName: string;
+} | null {
+  const bridge = getNativeBridge();
+  if (!bridge) return null;
+  const versionCode = Number(bridge.getAppVersionCode?.() || 0);
+  const versionName = String(bridge.getAppVersionName?.() || "").trim();
+  if (!versionCode && !versionName) return null;
+  return { versionCode, versionName: versionName || "0.0.0" };
+}
+
+export function launchApkPackage(packageName: string): boolean {
+  const clean = packageName.trim();
+  if (!clean) return false;
+  return Boolean(getNativeBridge()?.launchPackage?.(clean));
 }
 
 export async function arrayBufferToBase64(buf: ArrayBuffer): Promise<string> {

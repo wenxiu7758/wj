@@ -192,6 +192,10 @@ export default function BuildDeployPanel() {
               <code className="font-mono text-blue-300">ADMIN_PASSWORD</code>
               <span className="text-slate-400">可选：固定后台密码（未填则网页首次初始化）</span>
             </div>
+            <div className="flex items-center justify-between gap-3 py-2">
+              <code className="font-mono text-blue-300">AUTH_SECRET</code>
+              <span className="text-slate-400">可选：JWT/HMAC 签名密钥（未填由 QSON_KV 自动持久化）</span>
+            </div>
           </div>
         </section>
       </div>
@@ -294,7 +298,7 @@ export default function BuildDeployPanel() {
                 .github/workflows/build-apk.yml
               </div>
               <p className="mt-1 leading-relaxed">
-                自动从 <code className="font-mono text-slate-200">decoded_res/</code> 回编 APK（内嵌 <code className="font-mono text-slate-200">https://8833.cc.cd</code> 与设备 ID 桥接），完成 <code className="font-mono text-slate-200">zipalign</code> 与 <code className="font-mono text-slate-200">apksigner</code> V1/V2/V3 签名并上传产物。
+                自动从 <code className="font-mono text-slate-200">decoded_res/</code> 回编 APK（内嵌 <code className="font-mono text-slate-200">https://8833.cc.cd</code> 与设备 ID 桥接），完成 <code className="font-mono text-slate-200">zipalign</code> 与 <code className="font-mono text-slate-200">apksigner</code> V1/V2/V3 签名并发布 Release。建议在仓库 Secrets 配置 <code className="font-mono text-slate-200">KEYSTORE_BASE64</code>、<code className="font-mono text-slate-200">KEYSTORE_PASSWORD</code>、<code className="font-mono text-slate-200">KEY_ALIAS</code>、<code className="font-mono text-slate-200">KEY_PASSWORD</code> 以固定签名，实现覆盖升级免卸载。
               </p>
             </div>
             <div className="pt-3">

@@ -8,6 +8,7 @@ import {
   Copy,
   Download,
   FileText,
+  Gamepad2,
   Play,
   Power,
   RotateCcw,
@@ -19,6 +20,7 @@ import type { CleanScriptInfo } from "@/lib/apk-reader";
 import {
   checkApkRoot,
   isApkClient,
+  launchApkPackage,
   rebootApkDevice,
   runApkRootScript,
 } from "@/lib/apk-bridge";
@@ -393,6 +395,30 @@ export default function CleanScriptsPanel({
                   <Play className="h-3.5 w-3.5" />
                   {running && !inApk ? "模拟中..." : "安全模拟演练"}
                 </button>
+                {inApk && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ok = launchApkPackage(selected.packageName);
+                      if (!ok) {
+                        setNotice({
+                          type: "err",
+                          text: `未在手机上检测到 ${selected.gameName} (${selected.packageName})，或无法启动主界面`,
+                        });
+                      } else {
+                        setNotice({
+                          type: "ok",
+                          text: `正在拉起 ${selected.gameName}...`,
+                        });
+                      }
+                    }}
+                    disabled={running}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-500/40 bg-blue-600/15 px-3 py-2 text-xs font-medium text-blue-300 whitespace-nowrap hover:bg-blue-600/25 disabled:opacity-50"
+                  >
+                    <Gamepad2 className="h-3.5 w-3.5" />
+                    启动游戏
+                  </button>
+                )}
                 {inApk && lastExitCode === 0 && (
                   <button
                     type="button"

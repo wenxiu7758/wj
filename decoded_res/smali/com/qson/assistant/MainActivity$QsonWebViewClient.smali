@@ -57,7 +57,7 @@
 
     invoke-virtual {v0, v2}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 
-    const-string v1, "' style='display:inline-block;margin-top:18px;padding:12px 28px;background:#2563EB;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold'>重新连接</a></body></html>"
+    const-string v1, "' style='display:inline-block;margin-top:18px;padding:12px 28px;background:#2563EB;color:#fff;border-radius:10px;text-decoration:none;font-weight:bold'>重新连接</a><p style='color:#64748B;font-size:12px;margin-top:24px'>离线提示：之前导出到 Download/QSON/ 的模块与脚本仍可在本地直接刷入或使用</p></body></html>"
 
     invoke-virtual {v0, v1}, Ljava/lang/StringBuilder;->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
 

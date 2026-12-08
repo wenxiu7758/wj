@@ -9,22 +9,35 @@ export interface SessionClaims {
 }
 
 let runtimeFallbackSecret: string | null = null;
+const KV_SIGNING_SECRET_KEY = "qson_signing_secret_v1";
 
-function getSigningSecret(env: PagesEnv): string {
+async function getSigningSecret(env: PagesEnv): Promise<string> {
   if (env.AUTH_SECRET && env.AUTH_SECRET.length >= 16) {
     return env.AUTH_SECRET;
   }
   if (env.TG_BOT_TOKEN && env.ADMIN_PASSWORD) {
     return `${env.TG_BOT_TOKEN}:${env.ADMIN_PASSWORD}:qson`;
   }
-  if (!runtimeFallbackSecret) {
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    runtimeFallbackSecret = Array.from(bytes, (b) =>
-      b.toString(16).padStart(2, "0")
-    ).join("");
+  if (runtimeFallbackSecret) {
+    return runtimeFallbackSecret;
   }
-  return runtimeFallbackSecret;
+  if (env.QSON_KV) {
+    const existing = await env.QSON_KV.get(KV_SIGNING_SECRET_KEY, "text");
+    if (existing && existing.length >= 32) {
+      runtimeFallbackSecret = existing;
+      return existing;
+    }
+  }
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  const generated = Array.from(bytes, (b) =>
+    b.toString(16).padStart(2, "0")
+  ).join("");
+  runtimeFallbackSecret = generated;
+  if (env.QSON_KV) {
+    await env.QSON_KV.put(KV_SIGNING_SECRET_KEY, generated);
+  }
+  return generated;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -82,7 +95,7 @@ export async function signSessionToken(
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const payloadB64 = toBase64Url(encoder.encode(JSON.stringify(payloadObj)));
-  const key = await importHmacKey(getSigningSecret(env));
+  const key = await importHmacKey(await getSigningSecret(env));
   const sigBuf = await crypto.subtle.sign(
     "HMAC",
     key,
@@ -102,7 +115,7 @@ export async function verifySessionToken(
   const sigBytes = fromBase64Url(sigB64);
   if (!sigBytes) return null;
 
-  const key = await importHmacKey(getSigningSecret(env));
+  const key = await importHmacKey(await getSigningSecret(env));
   const valid = await crypto.subtle.verify(
     "HMAC",
     key,

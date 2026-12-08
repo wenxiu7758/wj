@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import { motion } from "motion/react";
 import {
+  ArrowUpCircle,
   Bot,
   Cpu,
+  Download,
   FolderOpen,
   LayoutDashboard,
   LogOut,
@@ -24,9 +26,11 @@ import type {
 import {
   checkApkRoot,
   getApkDeviceId,
+  getApkVersionInfo,
   isApkClient,
 } from "@/lib/apk-bridge";
 import {
+  fetchApkReleaseStatus,
   getAuthStatus,
   setSessionToken,
   type AuthStatusPayload,
@@ -88,6 +92,15 @@ export default function QsonWorkspace({
   const [isAndroidApk, setIsAndroidApk] = useState(false);
   const [hasRoot, setHasRoot] = useState(false);
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [apkVersion, setApkVersion] = useState<{
+    versionCode: number;
+    versionName: string;
+  } | null>(null);
+  const [updateBanner, setUpdateBanner] = useState<{
+    title: string;
+    downloadUrl: string;
+    sizeMb: string;
+  } | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -110,14 +123,49 @@ export default function QsonWorkspace({
       setIsAndroidApk(true);
       setDeviceId(getApkDeviceId());
       setHasRoot(checkApkRoot());
+      setApkVersion(getApkVersionInfo());
     }
 
     void getAuthStatus().then(setAuthStatus);
   }, []);
 
+  useEffect(() => {
+    if (!session || !isAndroidApk) return;
+    let cancelled = false;
+    void fetchApkReleaseStatus()
+      .then((rel) => {
+        if (cancelled || !rel?.hasRelease || !rel.apkAssets?.length) return;
+        const asset = rel.apkAssets[0] as {
+          name: string;
+          size: number;
+          downloadUrl: string;
+        };
+        const titleStr = String(rel.releaseName || rel.tagName || "");
+        const buildMatch =
+          titleStr.match(/\(build\s+(\d+)\)/i) ||
+          asset.name.match(/-v[\d.]+-(\d+)-signed\.apk/i);
+        const remoteCode = buildMatch ? Number(buildMatch[1]) : 0;
+        const localCode = apkVersion?.versionCode || 0;
+        if (localCode > 0 && remoteCode > localCode && asset.downloadUrl) {
+          setUpdateBanner({
+            title: titleStr || rel.tagName || "新版本",
+            downloadUrl: asset.downloadUrl,
+            sizeMb: (asset.size / 1024 / 1024).toFixed(2),
+          });
+        }
+      })
+      .catch(() => {
+        // ignore network errors during background update check
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [session, isAndroidApk, apkVersion]);
+
   function handleLogout() {
     setSessionToken(null);
     setSession(null);
+    setUpdateBanner(null);
     setActiveSection("spoof");
   }
 
@@ -350,6 +398,32 @@ export default function QsonWorkspace({
         </header>
 
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          {updateBanner && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-500/40 bg-blue-600/10 px-4 py-3 text-xs">
+              <div className="flex items-center gap-2.5 text-blue-100">
+                <ArrowUpCircle className="h-4 w-4 shrink-0 text-blue-400" />
+                <span>
+                  发现新版 APK：<strong>{updateBanner.title}</strong> ({updateBanner.sizeMb} MB)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={updateBanner.downloadUrl}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white whitespace-nowrap hover:bg-blue-500"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  立即更新
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setUpdateBanner(null)}
+                  className="rounded px-2 py-1 text-slate-400 hover:text-slate-100"
+                >
+                  忽略
+                </button>
+              </div>
+            </div>
+          )}
           <motion.div
             key={currentSection}
             initial={{ opacity: 0, y: 6 }}
