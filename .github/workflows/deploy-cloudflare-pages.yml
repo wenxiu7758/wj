@@ -32,7 +32,27 @@ jobs:
       - name: Build static assets & Next.js output
         run: npm run build
 
+      - name: Check Cloudflare deployment credentials
+        id: cf_auth
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_TOKEN" ] && [ -n "$CF_ACCOUNT" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID，已跳过 GitHub Actions 自动部署。静态构建产物 out/ 已生成。"
+            {
+              echo "### Cloudflare Pages 自动部署已跳过"
+              echo "- 前端与数据构建（\`out/\`）已成功完成。"
+              echo "- 如需通过 GitHub Actions 自动推送到 Cloudflare Pages，请在仓库 **Settings → Secrets and variables → Actions** 添加 \`CLOUDFLARE_API_TOKEN\` 和 \`CLOUDFLARE_ACCOUNT_ID\`。"
+              echo "- 若已在 Cloudflare Pages 控制台直接关联本 GitHub 仓库（构建命令 \`npm run build\`，输出目录 \`out\`），Cloudflare 会自动完成部署，无需配置上述 Secrets。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Ensure Cloudflare Pages project exists
+        if: steps.cf_auth.outputs.ready == 'true'
         uses: cloudflare/wrangler-action@v3
         continue-on-error: true
         with:
@@ -41,6 +61,7 @@ jobs:
           command: pages project create ${{ vars.CF_PAGES_PROJECT || 'qson-assistant-web' }} --production-branch=main
 
       - name: Deploy to Cloudflare Pages
+        if: steps.cf_auth.outputs.ready == 'true'
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
