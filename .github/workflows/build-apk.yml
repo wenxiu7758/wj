@@ -1,0 +1,173 @@
+name: Build & Sign Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "Override versionName (leave empty to keep apktool.yml)"
+        required: false
+        default: ""
+      version_code:
+        description: "Override versionCode (leave empty to keep apktool.yml)"
+        required: false
+        default: ""
+      apktool_version:
+        description: "Apktool release version"
+        required: false
+        default: "2.11.1"
+      backend_url:
+        description: "Backend URL embedded in APK"
+        required: false
+        default: "https://8833.cc.cd"
+      publish_release:
+        description: "Publish signed APK to GitHub Releases"
+        type: boolean
+        required: false
+        default: false
+  push:
+    branches:
+      - main
+    paths:
+      - "decoded_res/**"
+      - ".github/workflows/build-apk.yml"
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build-Tools (zipalign & apksigner)
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;34.0.0" "platforms;android-34"
+          echo "ANDROID_BUILD_TOOLS=${ANDROID_SDK_ROOT}/build-tools/34.0.0" >> "$GITHUB_ENV"
+
+      - name: Download Apktool
+        env:
+          APKTOOL_VER: ${{ github.event.inputs.apktool_version || '2.11.1' }}
+        run: |
+          mkdir -p .tools
+          curl -fsSL "https://github.com/iBotPeaches/Apktool/releases/download/v${APKTOOL_VER}/apktool_${APKTOOL_VER}.jar" -o .tools/apktool.jar
+          java -jar .tools/apktool.jar --version
+
+      - name: Prepare APK version & backend URL metadata
+        env:
+          INPUT_VER_NAME: ${{ github.event.inputs.version_name || '' }}
+          INPUT_VER_CODE: ${{ github.event.inputs.version_code || '' }}
+          INPUT_BACKEND_URL: ${{ github.event.inputs.backend_url || 'https://8833.cc.cd' }}
+        run: |
+          if [ -n "$INPUT_VER_NAME" ]; then
+            sed -i "s/^  versionName: .*/  versionName: ${INPUT_VER_NAME}/" decoded_res/apktool.yml
+          fi
+          if [ -n "$INPUT_VER_CODE" ]; then
+            sed -i "s/^  versionCode: .*/  versionCode: ${INPUT_VER_CODE}/" decoded_res/apktool.yml
+          fi
+          if [ -n "$INPUT_BACKEND_URL" ]; then
+            ESCAPED_URL=$(printf '%s\n' "$INPUT_BACKEND_URL" | sed 's/[&/\]/\\&/g')
+            sed -i "s|android:name=\"qson.backend_url\" android:value=\"[^\"]*\"|android:name=\"qson.backend_url\" android:value=\"${ESCAPED_URL}\"|" decoded_res/AndroidManifest.xml
+            sed -i "s|<string name=\"backend_url\">[^<]*</string>|<string name=\"backend_url\">${ESCAPED_URL}</string>|" decoded_res/res/values/strings.xml
+            sed -i "s|const-string v0, \"https://[^\"]*\"|const-string v0, \"${ESCAPED_URL}\"|" decoded_res/smali/com/qson/assistant/MainActivity.smali
+          fi
+          VER_NAME=$(grep -E '^  versionName:' decoded_res/apktool.yml | awk '{print $2}' | tr -d '\r')
+          VER_CODE=$(grep -E '^  versionCode:' decoded_res/apktool.yml | awk '{print $2}' | tr -d '\r')
+          echo "VER_NAME=${VER_NAME:-3.1.42}" >> "$GITHUB_ENV"
+          echo "VER_CODE=${VER_CODE:-352}" >> "$GITHUB_ENV"
+          echo "APK_BASENAME=QSON-iQiyi-v${VER_NAME:-3.1.42}-${VER_CODE:-352}" >> "$GITHUB_ENV"
+          echo "BACKEND_URL=${INPUT_BACKEND_URL}" >> "$GITHUB_ENV"
+
+      - name: Rebuild APK with Apktool
+        run: |
+          mkdir -p build
+          if ! java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk --use-aapt2; then
+            echo "Retrying apktool build without --use-aapt2..."
+            java -jar .tools/apktool.jar b decoded_res -o build/unsigned.apk
+          fi
+
+      - name: Zipalign APK
+        run: |
+          "${ANDROID_BUILD_TOOLS}/zipalign" -p -f -v 4 build/unsigned.apk build/aligned.apk >/dev/null
+          "${ANDROID_BUILD_TOOLS}/zipalign" -c -v 4 build/aligned.apk >/dev/null
+
+      - name: Sign & Verify APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          OUT_APK="build/${APK_BASENAME}-signed.apk"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "Using repository signing keystore from secrets..."
+            echo "$KEYSTORE_B64" | base64 -d > build/release.keystore
+            KS_FILE="build/release.keystore"
+            KS_PASS="$KEYSTORE_PASS"
+            KS_ALIAS="${KEY_ALIAS:-qson}"
+            K_PASS="${KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            echo "No KEYSTORE_BASE64 secret set; generating ephemeral signing keystore..."
+            KS_FILE="build/debug-release.jks"
+            KS_PASS="qson123456"
+            KS_ALIAS="qson"
+            K_PASS="qson123456"
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias "$KS_ALIAS" \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -dname "CN=QSON Assistant, OU=Build, O=QSON, L=Shanghai, C=CN"
+          fi
+
+          "${ANDROID_BUILD_TOOLS}/apksigner" sign \
+            --ks "$KS_FILE" \
+            --ks-pass "pass:${KS_PASS}" \
+            --ks-key-alias "$KS_ALIAS" \
+            --key-pass "pass:${K_PASS}" \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out "$OUT_APK" \
+            build/aligned.apk
+
+          "${ANDROID_BUILD_TOOLS}/apksigner" verify --verbose --print-certs "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          echo "SIGNED_APK_PATH=${OUT_APK}" >> "$GITHUB_ENV"
+
+      - name: Upload Signed APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.APK_BASENAME }}-apk
+          path: |
+            ${{ env.SIGNED_APK_PATH }}
+            ${{ env.SIGNED_APK_PATH }}.sha256
+          retention-days: 30
+
+      - name: Publish GitHub Release (on tag or manual trigger)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}-{1}', env.VER_NAME, github.run_number) }}
+          name: QSON助手 v${{ env.VER_NAME }} (build ${{ env.VER_CODE }})
+          generate_release_notes: true
+          files: |
+            ${{ env.SIGNED_APK_PATH }}
+            ${{ env.SIGNED_APK_PATH }}.sha256

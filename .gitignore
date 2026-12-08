@@ -1,0 +1,12 @@
+QSON-iQiyi-v3.1.42.apk
+badging.txt
+node_modules/
+.next/
+out/
+public/data/
+*.apk
+*.idsig
+*.keystore
+*.jks
+.wrangler/
+.env.local

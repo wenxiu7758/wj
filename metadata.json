@@ -1,0 +1,5 @@
+{
+  "name": "QSON助手 (APK Web Console)",
+  "description": "Web migration of QSON助手 (QSON-iQiyi-v3.1.42.apk): inspect AndroidManifest, browse 174 device spoof Magisk modules, preview game cleanup scripts, and explore all decoded APK files.",
+  "requestFramePermissions": []
+}

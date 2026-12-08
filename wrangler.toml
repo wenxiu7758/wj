@@ -1,0 +1,13 @@
+name = "qson-assistant-web"
+compatibility_date = "2025-03-01"
+pages_build_output_dir = "out"
+
+[vars]
+GITHUB_REPO = "wenxiu7758/apk-source"
+BACKEND_URL = "https://8833.cc.cd"
+
+# Bind a Cloudflare KV namespace named QSON_KV in Pages Settings -> Functions -> KV namespace bindings
+# or uncomment and replace the id below when deploying via Wrangler CLI:
+# [[kv_namespaces]]
+# binding = "QSON_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
